@@ -27,11 +27,24 @@ namespace Vehicle_Booking.Models
         public virtual ICollection<Booking> Bookings { get; set; } = new List<Booking>();
     }
 
+    /// <summary>Input DTO for admin user create/update. Accepts a password in either field;
+    /// the server always hashes it before persistence. Prefer <see cref="Password"/> for new clients.</summary>
     public class UserDto
     {
         public string Name { get; set; } = null!;
         public string Email { get; set; } = null!;
         public string PasswordHash { get; set; } = null!;
+        public string? Password { get; set; }
+        public string Role { get; set; } = null!;
+        public bool IsActive { get; set; }
+    }
+
+    /// <summary>Explicit response DTO. Deliberately has no authentication fields.</summary>
+    public class UserResponseDto
+    {
+        public int UserId { get; set; }
+        public string Name { get; set; } = null!;
+        public string Email { get; set; } = null!;
         public string Role { get; set; } = null!;
         public bool IsActive { get; set; }
     }

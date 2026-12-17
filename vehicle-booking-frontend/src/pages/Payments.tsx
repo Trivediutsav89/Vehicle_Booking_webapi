@@ -1,19 +1,22 @@
 import { useEffect, useState } from 'react';
-import { CreditCard, Plus, Search, Filter, DollarSign, CheckCircle, XCircle, Clock, TrendingUp, User, Car } from 'lucide-react';
-import { paymentApi } from '../services/api';
+import { CreditCard, Plus, Search, Filter, CheckCircle, XCircle, Clock, TrendingUp, User, Car } from 'lucide-react';
+import { getErrorMessage, paymentApi } from '../services/api';
 import type { Payment } from '../types';
 
 export default function Payments() {
   const [payments, setPayments] = useState<Payment[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedStatus, setSelectedStatus] = useState('');
 
   useEffect(() => {
-    paymentApi.getAll().then(res => {
+    paymentApi.getAll().then((res) => {
       setPayments(res.data);
-      setLoading(false);
-    });
+      setLoadError(null);
+    }).catch((error: unknown) => {
+      setLoadError(getErrorMessage(error, 'Failed to load payments'));
+    }).finally(() => setLoading(false));
   }, []);
 
   const filteredPayments = payments.filter(payment => {
@@ -50,6 +53,10 @@ export default function Payments() {
         return <Clock className="w-4 h-4" />;
     }
   };
+
+  if (loadError) {
+    return <div className="p-8 text-center text-red-600">{loadError}</div>;
+  }
 
   if (loading) {
     return (

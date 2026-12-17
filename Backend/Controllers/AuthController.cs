@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Vehicle_Booking.Models;
 using Vehicle_Booking.Services;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace Vehicle_Booking.Controllers
 {
@@ -20,6 +21,7 @@ namespace Vehicle_Booking.Controllers
         }
 
         [HttpPost("login")]
+        [EnableRateLimiting("auth")]
         public async Task<ActionResult<AuthResponse>> Login([FromBody] LoginRequest request)
         {
             try
@@ -45,6 +47,7 @@ namespace Vehicle_Booking.Controllers
         }
 
         [HttpPost("register")]
+        [EnableRateLimiting("auth")]
         public async Task<ActionResult<AuthResponse>> Register([FromBody] RegisterRequest request)
         {
             try
@@ -123,7 +126,7 @@ namespace Vehicle_Booking.Controllers
         }
 
         [HttpGet("me")]
-        public async Task<ActionResult<UserDto>> GetCurrentUser()
+        public async Task<ActionResult<UserResponseDto>> GetCurrentUser()
         {
             try
             {
@@ -142,8 +145,9 @@ namespace Vehicle_Booking.Controllers
                     return Unauthorized(new { message = "Invalid token claims" });
                 }
 
-                var user = new UserDto
+                var user = new UserResponseDto
                 {
+                    UserId = userId,
                     Name = nameClaim.Value,
                     Email = emailClaim.Value,
                     Role = roleClaim.Value,

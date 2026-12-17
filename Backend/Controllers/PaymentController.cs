@@ -24,12 +24,9 @@ namespace Vehicle_Booking.Controllers
             var currentUserId = int.Parse(User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "0");
             var currentUserRole = User.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value;
 
-            var query = context.Payments
-                .Include(p => p.Booking)
-                    .ThenInclude(b => b.Vehicle)
-                .Include(p => p.Booking)
-                    .ThenInclude(b => b.User)
-                .AsQueryable();
+            // Booking/User/Vehicle navigations are [JsonIgnore] and were never serialized.
+            // The ownership predicate below is translated to SQL without materialising them.
+            var query = context.Payments.AsNoTracking().AsQueryable();
 
             if (currentUserRole != "Admin")
             {
@@ -46,25 +43,25 @@ namespace Vehicle_Booking.Controllers
             var currentUserId = int.Parse(User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "0");
             var currentUserRole = User.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value;
 
-            var payment = await context.Payments
-                .Include(p => p.Booking)
-                    .ThenInclude(b => b.Vehicle)
-                .Include(p => p.Booking)
-                    .ThenInclude(b => b.User)
-                .FirstOrDefaultAsync(p => p.PaymentId == id);
+            // Project only the scalar owner id; the Booking entity itself is not serialized.
+            var candidate = await context.Payments
+                .AsNoTracking()
+                .Where(p => p.PaymentId == id)
+                .Select(p => new { Payment = p, BookingUserId = p.Booking.UserId })
+                .FirstOrDefaultAsync();
 
-            if (payment == null)
+            if (candidate == null)
             {
                 return NotFound();
             }
 
             // Users can only view payments for their own bookings, admins can view any
-            if (payment.Booking.UserId != currentUserId && currentUserRole != "Admin")
+            if (candidate.BookingUserId != currentUserId && currentUserRole != "Admin")
             {
                 return Forbid();
             }
 
-            return Ok(payment);
+            return Ok(candidate.Payment);
         }
 
         [HttpPost]

@@ -67,7 +67,6 @@ export default function Dashboard() {
         const totalVehicles = vehicleData.length;
         const availableVehicles = vehicleData.filter(v => v.isAvailable).length;
         const totalBookings = bookingData.length;
-        const confirmedBookings = bookingData.filter(b => b.status === 'Confirmed').length;
         const activeUsers = userData.filter(u => u.isActive).length;
         const totalRevenue = paymentData
           .filter(p => p.status === 'Completed')

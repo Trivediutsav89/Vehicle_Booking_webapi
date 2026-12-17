@@ -1,0 +1,105 @@
+{
+  "trials": [
+    1,
+    2,
+    3
+  ],
+  "rows": [
+    {
+      "endpoint": "auth/me",
+      "baselineAvgMs": 1.01,
+      "optimizedAvgMs": 0.79,
+      "avgImprovementPct": 21.78,
+      "baselineP95Ms": 1.93,
+      "optimizedP95Ms": 1.48,
+      "p95ImprovementPct": 23.32,
+      "baselineRps": 4803.6,
+      "optimizedRps": 6136.8,
+      "rpsImprovementPct": 21.72
+    },
+    {
+      "endpoint": "vehicle/list",
+      "baselineAvgMs": 3.91,
+      "optimizedAvgMs": 1.59,
+      "avgImprovementPct": 59.34,
+      "baselineP95Ms": 5.83,
+      "optimizedP95Ms": 3.07,
+      "p95ImprovementPct": 47.34,
+      "baselineRps": 1266,
+      "optimizedRps": 3093.1,
+      "rpsImprovementPct": 59.07
+    },
+    {
+      "endpoint": "vehicle/detail",
+      "baselineAvgMs": 3.29,
+      "optimizedAvgMs": 2,
+      "avgImprovementPct": 39.21,
+      "baselineP95Ms": 4.3,
+      "optimizedP95Ms": 3.94,
+      "p95ImprovementPct": 8.37,
+      "baselineRps": 1507.7,
+      "optimizedRps": 2472.1,
+      "rpsImprovementPct": 39.01
+    },
+    {
+      "endpoint": "vehicle/filter",
+      "baselineAvgMs": 3.11,
+      "optimizedAvgMs": 2.17,
+      "avgImprovementPct": 30.23,
+      "baselineP95Ms": 4.71,
+      "optimizedP95Ms": 4.78,
+      "p95ImprovementPct": -1.49,
+      "baselineRps": 1593.8,
+      "optimizedRps": 2282.2,
+      "rpsImprovementPct": 30.16
+    },
+    {
+      "endpoint": "driver/list",
+      "baselineAvgMs": 2.68,
+      "optimizedAvgMs": 1.56,
+      "avgImprovementPct": 41.79,
+      "baselineP95Ms": 4.3,
+      "optimizedP95Ms": 2.61,
+      "p95ImprovementPct": 39.3,
+      "baselineRps": 1851.5,
+      "optimizedRps": 3155.9,
+      "rpsImprovementPct": 41.33
+    },
+    {
+      "endpoint": "booking/list",
+      "baselineAvgMs": 4.62,
+      "optimizedAvgMs": 1.62,
+      "avgImprovementPct": 64.94,
+      "baselineP95Ms": 5.79,
+      "optimizedP95Ms": 3.07,
+      "p95ImprovementPct": 46.98,
+      "baselineRps": 1075.6,
+      "optimizedRps": 3052.1,
+      "rpsImprovementPct": 64.76
+    },
+    {
+      "endpoint": "payment/list",
+      "baselineAvgMs": 5.42,
+      "optimizedAvgMs": 1.55,
+      "avgImprovementPct": 71.4,
+      "baselineP95Ms": 6.91,
+      "optimizedP95Ms": 2.68,
+      "p95ImprovementPct": 61.22,
+      "baselineRps": 914.1,
+      "optimizedRps": 3185,
+      "rpsImprovementPct": 71.3
+    },
+    {
+      "endpoint": "user/list",
+      "baselineAvgMs": 2.13,
+      "optimizedAvgMs": 1.64,
+      "avgImprovementPct": 23,
+      "baselineP95Ms": 3.39,
+      "optimizedP95Ms": 2.73,
+      "p95ImprovementPct": 19.47,
+      "baselineRps": 2330.8,
+      "optimizedRps": 3014.7,
+      "rpsImprovementPct": 22.69
+    }
+  ]
+}

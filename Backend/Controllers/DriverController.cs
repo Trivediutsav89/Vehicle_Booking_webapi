@@ -20,14 +20,14 @@ namespace Vehicle_Booking.Controllers
         [HttpGet]
         public async Task<ActionResult<List<Driver>>> GetAllDrivers()
         {
-            var data = await context.Drivers.ToListAsync();
+            var data = await context.Drivers.AsNoTracking().ToListAsync();
             return Ok(data);
         }
 
         [HttpGet("{id}")]
         public async Task<ActionResult<Driver>> GetDriverById(int id)
         {
-            var driver = await context.Drivers.FindAsync(id);
+            var driver = await context.Drivers.AsNoTracking().FirstOrDefaultAsync(d => d.DriverId == id);
             if (driver == null)
             {
                 return NotFound();
@@ -110,7 +110,7 @@ namespace Vehicle_Booking.Controllers
         [HttpGet("filter")]
         public async Task<ActionResult<List<Driver>>> FilterDrivers([FromQuery] bool? isActive, [FromQuery] bool? hasVehicle)
         {
-            var query = context.Drivers.AsQueryable();
+            var query = context.Drivers.AsNoTracking().AsQueryable();
 
             if (isActive.HasValue)
                 query = query.Where(d => d.IsActive == isActive);
@@ -130,6 +130,7 @@ namespace Vehicle_Booking.Controllers
         public async Task<ActionResult<List<Driver>>> GetActiveDrivers()
         {
             var drivers = await context.Drivers
+                .AsNoTracking()
                 .Where(d => d.IsActive)
                 .ToListAsync();
 

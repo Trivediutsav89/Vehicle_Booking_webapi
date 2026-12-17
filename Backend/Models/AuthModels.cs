@@ -35,7 +35,7 @@ namespace Vehicle_Booking.Models
         public string Token { get; set; } = null!;
         public string RefreshToken { get; set; } = null!;
         public DateTime ExpiresAt { get; set; }
-        public UserDto User { get; set; } = null!;
+        public UserResponseDto User { get; set; } = null!;
     }
 
     public class RefreshTokenRequest

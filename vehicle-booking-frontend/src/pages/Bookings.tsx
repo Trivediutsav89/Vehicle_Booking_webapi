@@ -1,19 +1,22 @@
 import { useEffect, useState } from 'react';
 import { Calendar, Plus, Search, Filter, Car, User, Clock, CheckCircle, XCircle, AlertCircle } from 'lucide-react';
-import { bookingApi } from '../services/api';
+import { getErrorMessage, bookingApi } from '../services/api';
 import type { Booking } from '../types';
 
 export default function Bookings() {
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedStatus, setSelectedStatus] = useState('');
 
   useEffect(() => {
-    bookingApi.getAll().then(res => {
+    bookingApi.getAll().then((res) => {
       setBookings(res.data);
-      setLoading(false);
-    });
+      setLoadError(null);
+    }).catch((error: unknown) => {
+      setLoadError(getErrorMessage(error, 'Failed to load bookings'));
+    }).finally(() => setLoading(false));
   }, []);
 
   const filteredBookings = bookings.filter(booking => {
@@ -50,6 +53,10 @@ export default function Bookings() {
         return <Clock className="w-4 h-4" />;
     }
   };
+
+  if (loadError) {
+    return <div className="p-8 text-center text-red-600">{loadError}</div>;
+  }
 
   if (loading) {
     return (

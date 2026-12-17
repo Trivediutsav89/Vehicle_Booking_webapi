@@ -1,6 +1,9 @@
 ﻿using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+using System.Data;
+using System.Data.Common;
 using Vehicle_Booking.Models;
 
 namespace Vehicle_Booking.Controllers
@@ -24,11 +27,8 @@ namespace Vehicle_Booking.Controllers
             var currentUserId = int.Parse(User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "0");
             var currentUserRole = User.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value;
 
-            var query = context.Bookings
-                .Include(b => b.User)
-                .Include(b => b.Vehicle)
-                .Include(b => b.Payments)
-                .AsQueryable();
+            // Navigation properties are [JsonIgnore], so these Include joins were never serialized.
+            var query = context.Bookings.AsNoTracking().AsQueryable();
 
             if (currentUserRole != "Admin")
             {
@@ -46,9 +46,7 @@ namespace Vehicle_Booking.Controllers
             var currentUserRole = User.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value;
 
             var booking = await context.Bookings
-                .Include(b => b.User)
-                .Include(b => b.Vehicle)
-                .Include(b => b.Payments)
+                .AsNoTracking()
                 .FirstOrDefaultAsync(b => b.BookingId == id);
 
             if (booking == null)
@@ -77,17 +75,71 @@ namespace Vehicle_Booking.Controllers
                 return Forbid();
             }
 
-            var booking = new Booking
+            // Serialise check-and-insert per vehicle with a transaction-owned SQL Server application lock.
+            // The lock is held until the transaction commits or is rolled back by 'await using'.
+            await using var transaction = await context.Database.BeginTransactionAsync();
+            try
             {
-                UserId = dto.UserId,
-                VehicleId = dto.VehicleId,
-                FromDateTime = dto.FromDateTime,
-                ToDateTime = dto.ToDateTime,
-                Status = dto.Status
-            };
-            await context.Bookings.AddAsync(booking);
-            await context.SaveChangesAsync();
-            return Ok(booking);
+                var lockResult = await AcquireVehicleLockAsync(dto.VehicleId, transaction);
+                if (lockResult < 0)
+                    return Conflict(new { message = "Vehicle is currently being booked. Please retry." });
+
+                var hasOverlap = await context.Bookings.AnyAsync(b =>
+                    b.VehicleId == dto.VehicleId &&
+                    b.Status != "Cancelled" &&
+                    b.FromDateTime < dto.ToDateTime &&
+                    b.ToDateTime > dto.FromDateTime);
+                if (hasOverlap)
+                    return Conflict(new { message = "Vehicle is already booked for the requested period." });
+
+                var booking = new Booking
+                {
+                    UserId = dto.UserId,
+                    VehicleId = dto.VehicleId,
+                    FromDateTime = dto.FromDateTime,
+                    ToDateTime = dto.ToDateTime,
+                    Status = dto.Status
+                };
+                await context.Bookings.AddAsync(booking);
+                await context.SaveChangesAsync();
+                await transaction.CommitAsync();
+                return Ok(booking);
+            }
+            catch (Exception)
+            {
+                // Never surface SQL details to the client; the transaction rolls back on dispose.
+                return StatusCode(500, new { message = "Unable to create booking at this time." });
+            }
+        }
+
+        private async Task<int> AcquireVehicleLockAsync(int vehicleId, IDbContextTransaction transaction)
+        {
+            await using var command = context.Database.GetDbConnection().CreateCommand();
+            command.Transaction = transaction.GetDbTransaction();
+            command.CommandText = "sp_getapplock";
+            command.CommandType = CommandType.StoredProcedure;
+
+            AddParameter(command, "@Resource", $"VehicleBooking:Vehicle:{vehicleId}");
+            AddParameter(command, "@LockMode", "Exclusive");
+            AddParameter(command, "@LockOwner", "Transaction");
+            AddParameter(command, "@LockTimeout", 10_000);
+
+            // sp_getapplock reports success/timeout through the procedure RETURN value, not an OUTPUT parameter.
+            var returnValue = command.CreateParameter();
+            returnValue.Direction = ParameterDirection.ReturnValue;
+            returnValue.DbType = DbType.Int32;
+            command.Parameters.Add(returnValue);
+
+            await command.ExecuteNonQueryAsync();
+            return returnValue.Value is null ? -999 : Convert.ToInt32(returnValue.Value);
+        }
+
+        private static void AddParameter(DbCommand command, string name, object value)
+        {
+            var parameter = command.CreateParameter();
+            parameter.ParameterName = name;
+            parameter.Value = value;
+            command.Parameters.Add(parameter);
         }
 
         [HttpPut("{id}")]

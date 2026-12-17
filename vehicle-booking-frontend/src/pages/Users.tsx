@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Plus, Search, Filter, Mail, X } from 'lucide-react';
-import { userApi } from '../services/api';
+import { Plus, Search, Filter } from 'lucide-react';
+import { getErrorMessage, userApi } from '../services/api';
 import type { User } from '../types';
 
 export default function Users() {
@@ -88,7 +88,7 @@ export default function Users() {
       setSubmitting(true);
       setFormError(null);
 
-      const userPayload: any = { ...form };
+      const userPayload: Omit<User, 'userId'> = { ...form, passwordHash: '' };
       if (password) userPayload.passwordHash = password;
 
       try {
@@ -100,8 +100,8 @@ export default function Users() {
           setUsers(prev => prev.map(u => (u.userId === editId ? res.data : u)));
         }
         closeModal();
-      } catch (err: any) {
-        setFormError(err?.response?.data?.message || 'Error saving user');
+      } catch (error: unknown) {
+        setFormError(getErrorMessage(error, 'Error saving user'));
       } finally {
         setSubmitting(false);
       }
@@ -112,9 +112,8 @@ export default function Users() {
     try {
       await userApi.delete(id);
       setUsers(prev => prev.filter(u => u.userId !== id));
-    } catch (err: any) {
-      const errorMessage = err?.response?.data?.message || 'Failed to delete user';
-      alert(errorMessage);
+    } catch (error: unknown) {
+      window.alert(getErrorMessage(error, 'Failed to delete user'));
     }
   };
 
@@ -353,10 +352,12 @@ export default function Users() {
                 />
                 <label className="ml-2 text-sm text-gray-700">Active</label>
               </div>
+              {formError && <p className="text-red-600 text-sm">{formError}</p>}
               <div className="flex space-x-3">
                 <button
                   type="submit"
-                  className="flex-1 bg-primary-600 text-white py-2 px-4 rounded-md hover:bg-primary-700 transition-colors"
+                  disabled={submitting}
+                  className="flex-1 bg-primary-600 text-white py-2 px-4 rounded-md hover:bg-primary-700 transition-colors disabled:opacity-60"
                 >
                   {modalMode === 'create' ? 'Add' : 'Update'}
                 </button>

@@ -19,6 +19,7 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { useDarkMode } from '../../context/DarkModeContext';
 import { useSearch } from '../../context/SearchContext';
+import type { SearchResult } from '../../context/SearchContext';
 
 interface TopbarProps {
   onMenuClick: () => void;
@@ -68,7 +69,7 @@ export default function Topbar({ onMenuClick }: TopbarProps) {
     }
   };
 
-  const handleResultClick = (result: any) => {
+  const handleResultClick = (result: SearchResult) => {
     setShowSearchResults(false);
     setSearchTerm('');
     
@@ -170,7 +171,7 @@ export default function Topbar({ onMenuClick }: TopbarProps) {
                 </div>
               ) : searchResults.length > 0 ? (
                 <div className="py-2">
-                  {searchResults.map((result, index) => (
+                  {searchResults.map((result) => (
                     <button
                       key={`${result.type}-${result.id}`}
                       onClick={() => handleResultClick(result)}

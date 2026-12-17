@@ -20,14 +20,14 @@ namespace Vehicle_Booking.Controllers
         [HttpGet]
         public async Task<ActionResult<List<Vehicle>>> GetAllVehicles()
         {
-            var data = await context.Vehicles.ToListAsync();
+            var data = await context.Vehicles.AsNoTracking().ToListAsync();
             return Ok(data);
         }
 
         [HttpGet("{id}")]
         public async Task<ActionResult<Vehicle>> GetVehicleById(int id)
         {
-            var vehicle = await context.Vehicles.FindAsync(id);
+            var vehicle = await context.Vehicles.AsNoTracking().FirstOrDefaultAsync(v => v.VehicleId == id);
             if (vehicle == null)
             {
                 return NotFound();
@@ -107,7 +107,7 @@ namespace Vehicle_Booking.Controllers
         [HttpGet("filter")]
         public async Task<ActionResult<List<Vehicle>>> FilterVehicles([FromQuery] string? type, [FromQuery] bool? isAvailable, [FromQuery] int? minCapacity)
         {
-            var query = context.Vehicles.AsQueryable();
+            var query = context.Vehicles.AsNoTracking().AsQueryable();
 
             if (!string.IsNullOrEmpty(type))
                 query = query.Where(v => v.Type == type);
@@ -126,6 +126,7 @@ namespace Vehicle_Booking.Controllers
         public async Task<ActionResult<List<string>>> GetVehicleTypes()
         {
             var types = await context.Vehicles
+                .AsNoTracking()
                 .Select(v => v.Type)
                 .Distinct()
                 .ToListAsync();

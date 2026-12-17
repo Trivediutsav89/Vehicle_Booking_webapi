@@ -8,8 +8,12 @@ using Vehicle_Booking.Vaildators;
 using FluentValidation;
 using FluentValidation.AspNetCore;
 using Newtonsoft.Json;
+using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Fail fast if signing configuration is absent or weak. The secret value is never logged.
+JwtConfiguration.Validate(builder.Configuration);
 
 // Add DbContext
 builder.Services.AddDbContext<VehicleBookingContext>(options =>
@@ -44,8 +48,32 @@ builder.Services.AddAuthentication(options =>
 // Add Authorization
 builder.Services.AddAuthorization();
 
+// Authentication endpoints only: fixed window keyed by the connection IP.
+// Forwarded headers are deliberately not trusted, so X-Forwarded-For cannot spoof the partition key.
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("auth", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 5,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
+    options.OnRejected = async (rejectionContext, cancellationToken) =>
+    {
+        rejectionContext.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+        await rejectionContext.HttpContext.Response.WriteAsync(
+            "Too many authentication attempts. Please try again later.", cancellationToken);
+    };
+});
+
 // Add Services
 builder.Services.AddScoped<IJwtService, JwtService>();
+builder.Services.AddScoped<IPasswordHasher, PasswordHasher>();
 builder.Services.AddScoped<IAuthService, AuthService>();
 
 // Add FluentValidation
@@ -120,6 +148,7 @@ app.UseHttpsRedirection();
 
 // CORS must be before Authentication and Authorization
 app.UseCors("AllowReactApp");
+app.UseRateLimiter();
 
 // Authentication must come before Authorization
 app.UseAuthentication();

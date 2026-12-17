@@ -1,6 +1,6 @@
 import { useContext, useState } from 'react';
 import { UserContext } from '../context/UserContext';
-import { userApi } from '../services/api';
+import { getErrorMessage, userApi } from '../services/api';
 
 export default function Profile() {
   const { user, setUser } = useContext(UserContext);
@@ -21,8 +21,8 @@ export default function Profile() {
       const res = await userApi.update(user.userId, { name: form.name, email: form.email });
       setUser(res.data);
       setEditing(false);
-    } catch (err: any) {
-      setError(err?.response?.data?.message || 'Failed to update profile');
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, 'Failed to update profile'));
     } finally {
       setSaving(false);
     }

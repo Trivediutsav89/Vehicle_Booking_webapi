@@ -19,18 +19,22 @@ namespace Vehicle_Booking.Services
         private readonly VehicleBookingContext _context;
         private readonly IJwtService _jwtService;
         private readonly ILogger<AuthService> _logger;
+        private readonly IPasswordHasher _passwordHasher;
 
-        public AuthService(VehicleBookingContext context, IJwtService jwtService, ILogger<AuthService> logger)
+        public AuthService(VehicleBookingContext context, IJwtService jwtService,
+            ILogger<AuthService> logger, IPasswordHasher passwordHasher)
         {
             _context = context;
             _jwtService = jwtService;
             _logger = logger;
+            _passwordHasher = passwordHasher;
         }
 
         public async Task<AuthResponse?> AuthenticateAsync(LoginRequest request)
         {
             try
             {
+                // Tracked so a successfully verified legacy hash can be upgraded and persisted.
                 var user = await _context.Users
                     .FirstOrDefaultAsync(u => u.Email == request.Email && u.IsActive);
 
@@ -39,6 +43,8 @@ namespace Vehicle_Booking.Services
                     _logger.LogWarning("Authentication failed for email: {Email}", request.Email);
                     return null;
                 }
+
+                await UpgradeHashIfNeededAsync(user, request.Password);
 
                 var token = _jwtService.GenerateJwtToken(user);
                 var refreshToken = _jwtService.GenerateRefreshToken();
@@ -51,8 +57,9 @@ namespace Vehicle_Booking.Services
                     Token = token,
                     RefreshToken = refreshToken,
                     ExpiresAt = DateTime.UtcNow.AddMinutes(60), // Match JWT expiration
-                    User = new UserDto
+                    User = new UserResponseDto
                     {
+                        UserId = user.UserId,
                         Name = user.Name,
                         Email = user.Email,
                         Role = user.Role,
@@ -99,8 +106,9 @@ namespace Vehicle_Booking.Services
                     Token = token,
                     RefreshToken = refreshToken,
                     ExpiresAt = DateTime.UtcNow.AddMinutes(60),
-                    User = new UserDto
+                    User = new UserResponseDto
                     {
+                        UserId = user.UserId,
                         Name = user.Name,
                         Email = user.Email,
                         Role = user.Role,
@@ -143,20 +151,37 @@ namespace Vehicle_Booking.Services
             var user = await _context.Users
                 .FirstOrDefaultAsync(u => u.Email == email && u.IsActive);
 
-            return user != null && VerifyPassword(password, user.PasswordHash);
+            if (user == null || !VerifyPassword(password, user.PasswordHash)) return false;
+            await UpgradeHashIfNeededAsync(user, password);
+            return true;
         }
 
-        public string HashPassword(string password)
-        {
-            using var sha256 = SHA256.Create();
-            var hashedBytes = sha256.ComputeHash(System.Text.Encoding.UTF8.GetBytes(password));
-            return Convert.ToBase64String(hashedBytes);
-        }
+        public string HashPassword(string password) => _passwordHasher.Hash(password);
 
-        public bool VerifyPassword(string password, string hash)
+        public bool VerifyPassword(string password, string hash) => _passwordHasher.Verify(password, hash);
+
+        private async Task UpgradeHashIfNeededAsync(User user, string password)
         {
-            var hashedPassword = HashPassword(password);
-            return hashedPassword == hash;
+            if (!_passwordHasher.NeedsUpgrade(user.PasswordHash)) return;
+
+            var originalHash = user.PasswordHash;
+            var upgradedHash = _passwordHasher.Hash(password);
+            try
+            {
+                // Conditional update: if two logins race, only the first writer changes the row.
+                // A request that read an older hash can never overwrite a newer one.
+                var rows = await _context.Database.ExecuteSqlRawAsync(
+                    "UPDATE dbo.Users SET PasswordHash = {1} WHERE UserID = {0} AND PasswordHash = {2}",
+                    user.UserId, upgradedHash, originalHash);
+
+                if (rows > 0) user.PasswordHash = upgradedHash;
+            }
+            catch (Exception ex)
+            {
+                // Authentication succeeded; a transient persistence failure must not lock the user out.
+                // No password, salt or hash is logged.
+                _logger.LogWarning(ex, "Could not persist password hash upgrade for user {UserId}", user.UserId);
+            }
         }
     }
 } 

@@ -1,17 +1,17 @@
 import React, { useState, useEffect } from 'react';
-import { vehicleApi, userApi, bookingApi, driverApi, paymentApi } from '../services/api';
+import { getErrorMessage, vehicleApi, userApi, bookingApi, driverApi, paymentApi } from '../services/api';
 
 const ApiDebug: React.FC = () => {
-  const [testResults, setTestResults] = useState<Record<string, any>>({});
+  const [testResults, setTestResults] = useState<Record<string, unknown>>({});
   const [loading, setLoading] = useState(false);
 
   const testApi = async () => {
     setLoading(true);
-    const results: Record<string, any> = {};
+    const results: Record<string, unknown> = {};
 
     try {
       // Test backend health
-      const healthResponse = await fetch('http://localhost:5015/api/test/health');
+      const healthResponse = await fetch('http://localhost:5015/api/test/public');
       results.health = {
         status: healthResponse.status,
         data: await healthResponse.json()
@@ -34,18 +34,17 @@ const ApiDebug: React.FC = () => {
             count: response.data?.length || 0,
             data: response.data?.slice(0, 2) // Show first 2 items
           };
-        } catch (error: any) {
+        } catch (error: unknown) {
           results[name] = {
             status: 'error',
-            error: error.message,
-            response: error.response?.data
+            error: getErrorMessage(error, 'Request failed')
           };
         }
       }
-    } catch (error: any) {
+    } catch (error: unknown) {
       results.general = {
         status: 'error',
-        error: error.message
+        error: getErrorMessage(error, 'Request failed')
       };
     }
 

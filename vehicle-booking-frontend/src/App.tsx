@@ -7,9 +7,9 @@ import Drivers from './pages/Drivers';
 import Bookings from './pages/Bookings';
 import Payments from './pages/Payments';
 import Profile from './pages/Profile';
-import { DarkModeProvider } from './context/DarkModeContext';
-import { UserProvider } from './context/UserContext';
-import { SearchProvider } from './context/SearchContext';
+import { DarkModeProvider } from './context/DarkModeProvider';
+import { UserProvider } from './context/UserProvider';
+import { SearchProvider } from './context/SearchProvider';
 import './App.css';
 
 function App() {

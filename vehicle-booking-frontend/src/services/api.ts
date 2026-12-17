@@ -1,4 +1,4 @@
-import axios from 'axios';
+import axios, { isAxiosError } from 'axios';
 import type { User, Vehicle, Booking, Driver, Payment, VehicleFilter, BookingFormData } from '../types';
 
 const API_BASE_URL = 'http://localhost:5015/api';
@@ -80,5 +80,15 @@ export const paymentApi = {
   update: (id: number, payment: Partial<Payment>) => api.put<Payment>(`/payment/${id}`, payment),
   delete: (id: number) => api.delete(`/payment/${id}`),
 };
+
+/** Extracts a safe message from an unknown error without using `any`. */
+export function getErrorMessage(error: unknown, fallback = 'Request failed'): string {
+  if (isAxiosError(error)) {
+    const data = error.response?.data as { message?: string } | undefined;
+    return data?.message ?? error.message ?? fallback;
+  }
+  if (error instanceof Error) return error.message || fallback;
+  return fallback;
+}
 
 export default api; 
