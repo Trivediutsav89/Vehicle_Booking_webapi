@@ -39,7 +39,7 @@ Backend CORS policy `AllowReactApp` permits origins `http://localhost:5173`–`5
 | `UserController` | 5 | Admin user management, self-service profile |
 | `VehicleController` | 7 | Vehicle CRUD, filtering, type dropdown |
 | `DriverController` | 7 | Driver CRUD, filtering, active dropdown |
-| `BookingController` | 5 | Booking CRUD, ownership scoping, conflict-safe creation |
+| `BookingController` | 5 | Booking CRUD, ownership scoping, conflict-safe creation and updates |
 | `PaymentController` | 5 | Payment CRUD, ownership via booking |
 | `TestController` | 4 | Public/protected/admin/user authentication diagnostics |
 
@@ -96,3 +96,149 @@ flowchart TD
     EF -->|"UseSqlServer"| DB[("SQL Server 2022<br/>vehicle_booking")]
     API -.->|"JWT Bearer"| Browser
 ```
+
+---
+
+## Detailed system design diagrams
+
+### 1. JWT authentication & fail-fast startup flow
+
+```mermaid
+sequenceDiagram
+  actor Client
+  participant Startup as Program.cs / JwtConfiguration.Validate
+  participant Auth as AuthController / AuthService
+  participant PH as PasswordHasher (PBKDF2 600k)
+  participant DB as SQL Server
+  participant JWT as JwtService (HS256)
+  Startup->>Startup: Validate SecretKey >=32 chars, issuer, audience, expiry
+  alt invalid config
+    Startup-->>Startup: Fail fast at startup (no secret logged)
+  end
+  Client->>Auth: POST /api/Auth/login (rate limit 5/min/IP)
+  Auth->>DB: load tracked User by email
+  Auth->>PH: Verify(password, storedHash)
+  alt legacy SHA-256 or 100k PBKDF2
+    PH-->>Auth: valid + NeedsUpgrade=true
+    Auth->>DB: conditional UPDATE ... WHERE UserID=@id AND PasswordHash=@old
+  end
+  Auth->>JWT: GenerateJwtToken(NameIdentifier, Email, Name, Role, IsActive)
+  JWT-->>Client: JWT + refresh token stub (not stored)
+  Note over Client,DB: JwtBearer validates signature, issuer, audience, lifetime with ClockSkew=0
+```
+
+### 2. Booking creation flow
+
+```mermaid
+flowchart TD
+  A["POST /api/Booking [Authorize]"] --> B["Ownership check: dto.UserId == NameIdentifier or Admin"]
+  B --> C["BeginTransactionAsync"]
+  C --> D["AcquireVehicleLockAsync(dto.VehicleId)"]
+  D -->|"return value < 0 (timeout)"| E["HTTP 409 'Vehicle is currently being booked'"]
+  D -->|"granted"| F["Overlap query: same VehicleId, Status != Cancelled,<br/>existing.From < new.To && existing.To > new.From"]
+  F -->|"overlap exists"| G["HTTP 409 'Vehicle is already booked'"]
+  F -->|"no overlap"| H["Add booking + SaveChangesAsync + CommitAsync"]
+  H --> I["HTTP 200 Ok(booking)"]
+  E --> J["await using disposes transaction -> rollback"]
+  G --> J
+```
+
+### 3. Concurrent booking protection (create and update)
+
+```mermaid
+sequenceDiagram
+  participant A as Request A (PUT /api/Booking/1)
+  participant B as Request B (PUT /api/Booking/2)
+  participant SQL as SQL Server
+  A->>SQL: BEGIN TRAN and sp_getapplock on vehicle X Exclusive
+  B->>SQL: BEGIN TRAN and sp_getapplock on vehicle X waits
+  SQL-->>A: return 0 granted
+  A->>SQL: overlap check excluding BookingId 1 finds none
+  A->>SQL: UPDATE and COMMIT releasing lock
+  SQL-->>B: return 0 granted
+  B->>SQL: reload booking and overlap check excluding BookingId 2
+  SQL-->>B: detects conflict with booking A
+  B->>SQL: ROLLBACK (await using)
+  B-->>B: HTTP 409
+  A-->>A: HTTP 200
+  Note over A,B: 12 EF/live-HTTP concurrency tests verify one 200 + one 409, 1 active overlap
+```
+
+### 4. SQL Server transaction & locking flow (booking update)
+
+```mermaid
+flowchart TD
+  U["PUT /api/Booking/{id} [Authorize]"] --> T["BeginTransactionAsync"]
+  T --> O["Load booking + ownership checks"]
+  O --> K["Compute sorted distinct lock vehicle IDs<br/>[original VehicleId, dto.VehicleId]"]
+  K --> L["For each vehicleId: sp_getapplock<br/>@LockMode=Exclusive, @LockOwner=Transaction,<br/>@LockTimeout=10000, read RETURN value"]
+  L -->|"< 0"| C1["409 lock timeout -> rollback"]
+  L -->|"granted"| R["Reload tracked row under lock + recheck ownership"]
+  R --> V["Overlap check excluding BookingId != id"]
+  V -->|"conflict"| C2["409 already booked -> rollback"]
+  V -->|"clear"| S["Assign fields + SaveChangesAsync + CommitAsync"]
+  S --> OK["200 Ok(booking)"]
+  S -.->|"DbUpdateException / FK error"| C3["500 generic (no SQL leak) -> rollback"]
+```
+
+### 5. Database relationships
+
+```mermaid
+erDiagram
+  USERS ||--o{ BOOKINGS : makes
+  VEHICLES ||--o{ BOOKINGS : reserved_for
+  BOOKINGS ||--o{ PAYMENTS : has
+  VEHICLES |o--o| DRIVERS : assigned_to
+  USERS {
+    int UserID PK
+    nvarchar Email UK
+    nvarchar PasswordHash
+    nvarchar Role
+    bit IsActive
+  }
+  VEHICLES {
+    int VehicleID PK
+    nvarchar VehicleNumber UK
+    nvarchar Type
+    int Capacity
+    bit IsAvailable
+  }
+  DRIVERS {
+    int DriverID PK
+    nvarchar Phone UK
+    int AssignedVehicleID FK
+    bit IsActive
+  }
+  BOOKINGS {
+    int BookingID PK
+    int UserID FK
+    int VehicleID FK
+    datetime FromDateTime
+    datetime ToDateTime
+    nvarchar Status
+    datetime CreatedAt
+  }
+  PAYMENTS {
+    int PaymentID PK
+    int BookingID FK
+    decimal Amount
+    datetime PaymentDate
+    nvarchar Status
+  }
+```
+
+### 6. Authorization boundary (self-service vs admin)
+
+```mermaid
+flowchart LR
+  Req["HTTP request [Authorize]"] --> Claim["JwtBearer populates NameIdentifier + Role claims"]
+  Claim --> Route{"Route"}
+  Route -->|"PUT /api/User/me"| DTO["SelfUpdateUserDto<br/>Name, Email, optional Password"]
+  Route -->|"PUT/GET/POST/DELETE /api/User/{id}"| Admin["[Authorize(Roles='Admin')]"]
+  Route -->|"Bookings / Payments"| Own["Ownership check: UserId == NameIdentifier or Admin"]
+  Route -->|"Vehicle / Driver writes"| Admin
+  DTO --> Save["Server-derived user id; Role/IsActive not bindable"]
+```
+
+## Verified results and further reading
+See [ENGINEERING_HIGHLIGHTS.md](ENGINEERING_HIGHLIGHTS.md) for the 54/54 test breakdown, concurrency proof, and verification boundaries; [LOCAL_DEVELOPMENT.md](LOCAL_DEVELOPMENT.md) for setup and test execution; [BOOKING_CONCURRENCY.md](BOOKING_CONCURRENCY.md) and [AUTHENTICATION_AND_SECURITY.md](AUTHENTICATION_AND_SECURITY.md) for prior deep dives.

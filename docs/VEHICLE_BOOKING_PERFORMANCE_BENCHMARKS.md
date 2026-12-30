@@ -43,7 +43,7 @@ The connection string was supplied **per process** through `ConnectionStrings__D
 ```powershell
 # Build both variants
 dotnet build Backend/Vehicle_Booking.csproj --nologo -v:minimal
-$tmp='C:\Users\utsav\AppData\Local\Temp\opencode\vehicle-booking-baseline'
+$tmp='<your-local-temp-dir>\vehicle-booking-baseline'
 git archive HEAD Backend -o "$tmp\baseline.tar"
 tar -xf "$tmp\baseline.tar" -C $tmp
 dotnet build "$tmp\Backend\Vehicle_Booking.csproj" --nologo -v:minimal

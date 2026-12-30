@@ -1,8 +1,21 @@
 # Vehicle Booking System
 
-A vehicle fleet booking administration project: an ASP.NET Core 8 Web API backed by SQL Server 2022, with a React 19 + TypeScript admin panel. It manages users, vehicles, drivers, bookings and payments, and demonstrates JWT authentication, role/ownership authorization, adaptive password hashing, and transaction-safe booking creation.
+A vehicle fleet booking administration project: an ASP.NET Core 8 Web API backed by SQL Server 2022, with a React 19 + TypeScript admin panel. It manages users, vehicles, drivers, bookings and payments, and demonstrates JWT authentication, role/ownership authorization, adaptive password hashing, and **transaction-safe booking creation and updates** with SQL Server application locks.
 
-> **Scope:** local development project. It is not deployed and is not production-hardened. Performance figures below are local benchmark results, not production guarantees.
+> **Scope:** local development / portfolio project. It is not deployed and is not production-hardened. Performance figures below are local benchmark results, not production guarantees.
+
+**Public engineering docs:** [Architecture & Mermaid Diagrams](docs/ARCHITECTURE.md) · [Engineering Highlights](docs/ENGINEERING_HIGHLIGHTS.md) · [Local Development](docs/LOCAL_DEVELOPMENT.md)
+
+### Verified engineering highlights (local verification)
+| Area | Verified result |
+|---|---|
+| Backend tests | **54/54 NUnit tests passing** — 33 unit + **21 SQL Server / Kestrel HTTP integration tests** |
+| Concurrency | `sp_getapplock` + overlap checks on **create and update**; 12 concurrency tests prove simultaneous conflicts return **one 200 + one 409 with 1 active overlap**; FK-failure rollback verified |
+| Authorization | Closed self-service privilege escalation with restricted `SelfUpdateUserDto` (`PUT /api/User/me`) + `[Authorize(Roles="Admin")]` on `PUT /api/User/{id}`; 6 HTTP integration tests |
+| Passwords | Versioned PBKDF2-HMAC-SHA256 (600,000 iterations, per-user salt, fixed-time compare) with race-safe conditional on-login upgrade of legacy SHA-256 / 100k hashes |
+| Dependencies | **0 vulnerable NuGet packages** (direct + transitive) |
+
+> **Verification boundary:** all results above are **local / isolated SQL Server verification**. The React admin UI has **no login flow or Bearer token wiring** yet, and staging/production verification was not performed.
 
 ---
 
@@ -48,11 +61,12 @@ Objectives: a clean REST surface over five related entities, JWT-based access co
 - PBKDF2-HMAC-SHA256 password hashing at 600,000 iterations with legacy migration.
 - Explicit response DTOs that never expose password hashes.
 - Login/register rate limiting with HTTP 429.
-- Transaction-owned SQL Server `sp_getapplock` preventing overlapping bookings per vehicle.
+- Transaction-owned SQL Server `sp_getapplock` preventing overlapping bookings per vehicle on **create and update**.
+- Restricted self-service profile DTO and role-gated admin user update preventing privilege escalation.
 - Vehicle/driver filtering and distinct dropdown endpoints.
 - FluentValidation plus DataAnnotations input validation.
 - EF Core no-tracking reads and projection queries.
-- 41 automated NUnit tests, including real SQL Server and Kestrel HTTP integration tests.
+- 54 automated NUnit tests (33 unit + 21 real SQL Server / Kestrel HTTP integration tests).
 
 ## 3. Technology stack
 
@@ -120,9 +134,14 @@ Full details and a Mermaid sequence diagram: [docs/AUTHENTICATION_AND_SECURITY.m
 
 A booking is active when its status is not `Cancelled`. Overlap means same vehicle and `existing.From < new.To && existing.To > new.From`. The original read-then-write check allowed double booking under concurrency.
 
-`CreateBooking` now begins an EF transaction, acquires a transaction-owned `sp_getapplock` keyed by vehicle id, re-checks overlap inside the lock, inserts, and commits. Conflicts return HTTP 409. The lock is released on commit or rollback.
+`CreateBooking` and `UpdateBooking` both begin an EF transaction, acquire a transaction-owned `sp_getapplock` keyed by vehicle id (both original and target vehicle in ascending order on update), re-check overlap inside the lock (excluding `BookingId != id` on update), then insert/update and commit. Conflicts and lock timeouts return HTTP 409; `await using` guarantees rollback on early return or exception.
 
-Full details, Mermaid diagram and HTTP test results: [docs/BOOKING_CONCURRENCY.md](docs/BOOKING_CONCURRENCY.md).
+Full details, Mermaid diagrams and HTTP test results: [docs/BOOKING_CONCURRENCY.md](docs/BOOKING_CONCURRENCY.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and [docs/engineering-audit/13_SECURITY_REMEDIATION_REPORT.md](docs/engineering-audit/13_SECURITY_REMEDIATION_REPORT.md).
+
+![Vehicle Booking Architecture](docs/assets/architecture.svg)
+
+Exported SVG assets (rendered from Mermaid sources):
+[Architecture](docs/assets/architecture.svg) · [Concurrent booking protection](docs/assets/concurrent-booking.svg) · [Database relationships](docs/assets/database-relationships.svg)
 
 ## 9. EF Core performance optimization
 
@@ -132,9 +151,9 @@ Details: [docs/EF_CORE_PERFORMANCE.md](docs/EF_CORE_PERFORMANCE.md).
 
 ## 10. Testing
 
-41 NUnit tests cover password hashing, JWT configuration, sensitive-data protection, validation, endpoint security metadata, SQL Server concurrency, real database password migration and full Kestrel HTTP concurrency. With the isolated test database configured, 41/41 pass; without it, 32 pass and 9 are skipped.
+54 NUnit tests cover password hashing, JWT configuration, sensitive-data protection, validation, endpoint security metadata, SQL Server concurrency, real database password migration, HTTP authorization (self-service vs admin), full Kestrel HTTP booking concurrency (create and update), and transactional rollback. With the isolated `vehicle_booking_security_test` database configured, **54/54 pass** (33 unit + 21 integration); without it, 33 pass and 21 are skipped by a hard DB-name guard.
 
-See [docs/TESTING.md](docs/TESTING.md) and [docs/VEHICLE_BOOKING_TEST_REPORT.md](docs/VEHICLE_BOOKING_TEST_REPORT.md). Frontend fixes are documented in [docs/FRONTEND_REMEDIATION.md](docs/FRONTEND_REMEDIATION.md).
+See [docs/TESTING.md](docs/TESTING.md), [docs/VEHICLE_BOOKING_TEST_REPORT.md](docs/VEHICLE_BOOKING_TEST_REPORT.md), [docs/ENGINEERING_HIGHLIGHTS.md](docs/ENGINEERING_HIGHLIGHTS.md), and [docs/engineering-audit/13_SECURITY_REMEDIATION_REPORT.md](docs/engineering-audit/13_SECURITY_REMEDIATION_REPORT.md). Frontend fixes are documented in [docs/FRONTEND_REMEDIATION.md](docs/FRONTEND_REMEDIATION.md).
 
 ## 11. Performance results
 
@@ -163,7 +182,12 @@ vehicle-booking-frontend/    React 19 + Vite admin panel
   src/pages/                 dashboard, users, vehicles, drivers, bookings, payments, profile
   src/context/               context definitions and providers
   src/services/api.ts        axios instance and typed wrappers
-docs/                        public engineering documentation and reports
+docs/
+  ARCHITECTURE.md             Mermaid diagrams and system design
+  ENGINEERING_HIGHLIGHTS.md   verified test/security/concurrency evidence
+  LOCAL_DEVELOPMENT.md        setup, test DB, API examples, troubleshooting
+  *_*.md                      prior architecture, security, concurrency, benchmark & test reports
+  engineering-audit/          audit + remediation reports (01-13)
 test_api.ps1                 five-endpoint smoke script
 ```
 
@@ -247,22 +271,37 @@ All routes are prefixed with `/api`. Full details are in the public architecture
 
 ## 20. Screenshots
 
-No genuine screenshots exist in the repository yet. See [docs/screenshots/README.md](docs/screenshots/README.md) for a list of images to capture later.
+Genuine local captures of the React 19 admin UI shell (synthetic data, isolated SQL Server test database):
+
+![Dashboard shell](docs/assets/screenshots/dashboard.png) · ![Vehicles navigation shell](docs/assets/screenshots/vehicles.png)
+
+> **Honest limitation:** the frontend currently has **no login flow or Bearer token wiring** (`src/context/UserProvider.tsx:11`), so protected API calls from the UI display a `Network Error`/401. Booking workflow and admin data screenshots are therefore **PENDING** until frontend authentication is implemented. See [docs/screenshots/README.md](docs/screenshots/README.md) for the capture plan.
 
 ## 21. Known limitations
 
-- Refresh-token storage/validation and logout are not implemented.
-- No database-level constraint independently prevents overlapping bookings.
-- Rate limiting is in-memory and per-process.
-- The frontend has no login flow and does not attach a Bearer token.
+- Refresh-token storage/validation and logout are not implemented (`/api/Auth/refresh` returns 400).
+- No database-level constraint independently prevents overlapping bookings; protection relies on `sp_getapplock` inside API transactions.
+- Rate limiting is in-memory and per connection IP (5/min on login/register), not shared across instances or suitable behind an untrusted reverse proxy.
+- The frontend has no login flow and does not attach a Bearer token; protected API calls from the UI return 401. Frontend production npm audit has 1 critical / 3 high / 1 moderate advisory (not modified).
+- `AuthController.ChangePassword` and `GetCurrentUser` rely on claim checks without `[Authorize]`; password minimum length is 6; `TestController` diagnostic endpoints remain in the app; no security-headers middleware.
 - No EF migrations; schema changes are manual SQL scripts.
-- No pagination on list endpoints; global search fetches whole tables.
-- Performance numbers are local benchmarks only.
+- No pagination on list endpoints.
+- Performance numbers are local benchmarks only; no production/staging verification or load test was performed.
 
 ## 22. Future improvements
 
 Refresh-token rotation and revocation, database-level booking overlap protection, distributed rate limiting, HTTPS-only configuration, structured logging and health checks, CI with coverage, server-side pagination/search, and frontend authentication integration.
 
-## 23. License
+## 23. CI workflow (GitHub Actions)
 
-No license file is present in this repository.
+`.github/workflows/ci.yml` runs on pushes to `main` and pull requests with `contents: read` only:
+- **backend:** .NET 8 restore/build + **33 unit tests** (`TestCategory!=Integration`, integration tests explicitly excluded and **not** reported as passing) + informational NuGet advisory report.
+- **backend-integration (opt-in):** requires repository variable `ENABLE_SQLSERVER_INTEGRATION=true` and synthetic CI-only secret `CI_SA_PASSWORD`; provisions an ephemeral `mcr.microsoft.com/mssql/server:2022-latest` container, applies `docs/VEHICLE_BOOKING_TEST_DB_SETUP.sql`, and runs the **21 SQL Server/Kestrel integration tests** guarded by `vehicle_booking_security_test`.
+- **frontend:** Node 22, `npm ci`, `npm run lint`, `npm run build`.
+- No production SQL Server or real credentials are used. **Status: workflow authored and YAML-validated locally; GitHub-hosted execution not yet performed — no CI badge is shown.**
+
+Run equivalent checks locally with [docs/LOCAL_DEVELOPMENT.md](docs/LOCAL_DEVELOPMENT.md) §5.
+
+## 24. License
+
+MIT — see [LICENSE](LICENSE). Applies to this repository's original source and documentation; third-party packages remain governed by their own licenses.
