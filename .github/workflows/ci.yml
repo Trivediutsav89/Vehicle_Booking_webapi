@@ -1,0 +1,123 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: .NET 8 build + unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Restore
+        run: |
+          dotnet restore Backend/Vehicle_Booking.csproj
+          dotnet restore Backend.Tests/Vehicle_Booking.Tests.csproj
+
+      - name: Build
+        run: |
+          dotnet build Backend/Vehicle_Booking.csproj --no-restore
+          dotnet build Backend.Tests/Vehicle_Booking.Tests.csproj --no-restore
+
+      - name: Unit tests (integration tests excluded, not reported as passing)
+        run: dotnet test Backend.Tests/Vehicle_Booking.Tests.csproj --no-build --filter "TestCategory!=Integration" --logger "console;verbosity=normal"
+
+      - name: NuGet advisory report (informational, non-blocking)
+        continue-on-error: true
+        run: dotnet list Backend/Vehicle_Booking.csproj package --vulnerable --include-transitive
+
+  backend-integration:
+    name: SQL Server integration tests (opt-in)
+    # Opt-in: requires repository variable ENABLE_SQLSERVER_INTEGRATION=true and
+    # secret CI_SA_PASSWORD (synthetic CI-only SQL Server password, never production).
+    if: vars.ENABLE_SQLSERVER_INTEGRATION == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      sqlserver:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: Y
+          MSSQL_SA_PASSWORD: ${{ secrets.CI_SA_PASSWORD }}
+          MSSQL_PID: Express
+        ports:
+          - 1433:1433
+
+    env:
+      VEHICLE_BOOKING_TEST_CONNECTION: Server=127.0.0.1,1433;Database=vehicle_booking_security_test;User Id=sa;Password=${{ secrets.CI_SA_PASSWORD }};TrustServerCertificate=True;
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Wait for SQL Server and create isolated test schema
+        run: |
+          for i in $(seq 1 60); do
+            if docker exec ${{ job.services.sqlserver.id }} /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -Q "SELECT 1" >/dev/null 2>&1; then
+              break
+            fi
+            sleep 2
+          done
+          docker exec ${{ job.services.sqlserver.id }} /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -i /dev/stdin < docs/VEHICLE_BOOKING_TEST_DB_SETUP.sql
+        env:
+          MSSQL_SA_PASSWORD: ${{ secrets.CI_SA_PASSWORD }}
+
+      - name: Build tests
+        run: |
+          dotnet restore Backend.Tests/Vehicle_Booking.Tests.csproj
+          dotnet build Backend.Tests/Vehicle_Booking.Tests.csproj --no-restore
+
+      - name: Integration tests (SQL Server + Kestrel, guarded by test DB name)
+        run: dotnet test Backend.Tests/Vehicle_Booking.Tests.csproj --no-build --filter "TestCategory=Integration" --logger "console;verbosity=normal"
+
+  frontend:
+    name: React 19 lint + build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: vehicle-booking-frontend
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22 with npm cache
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: vehicle-booking-frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: ESLint
+        run: npm run lint
+
+      - name: Production build
+        run: npm run build
