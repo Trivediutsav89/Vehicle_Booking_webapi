@@ -37,8 +37,11 @@ jobs:
           dotnet build Backend/Vehicle_Booking.csproj --no-restore
           dotnet build Backend.Tests/Vehicle_Booking.Tests.csproj --no-restore
 
-      - name: Unit tests (integration tests excluded, not reported as passing)
-        run: dotnet test Backend.Tests/Vehicle_Booking.Tests.csproj --no-build --filter "TestCategory!=Integration" --logger "console;verbosity=normal"
+      - name: Unit tests (33 required; integration tests excluded, not reported as passing)
+        run: |
+          set -o pipefail
+          dotnet test Backend.Tests/Vehicle_Booking.Tests.csproj --no-build --filter "TestCategory!=Integration" --logger "console;verbosity=normal" 2>&1 | tee unit-tests.log
+          grep -Eq "Failed:[[:space:]]+0, Passed:[[:space:]]+33, Skipped:[[:space:]]+0, Total:[[:space:]]+33" unit-tests.log
 
       - name: NuGet advisory report (informational, non-blocking)
         continue-on-error: true
@@ -46,9 +49,8 @@ jobs:
 
   backend-integration:
     name: SQL Server integration tests (opt-in)
-    # Opt-in: requires repository variable ENABLE_SQLSERVER_INTEGRATION=true and
+    # Requires repository variable ENABLE_SQLSERVER_INTEGRATION=true and
     # secret CI_SA_PASSWORD (synthetic CI-only SQL Server password, never production).
-    if: vars.ENABLE_SQLSERVER_INTEGRATION == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -99,8 +101,12 @@ jobs:
           dotnet restore Backend.Tests/Vehicle_Booking.Tests.csproj
           dotnet build Backend.Tests/Vehicle_Booking.Tests.csproj --no-restore
 
-      - name: Integration tests (SQL Server + Kestrel, guarded by test DB name)
-        run: dotnet test Backend.Tests/Vehicle_Booking.Tests.csproj --no-build --filter "TestCategory=Integration" --logger "console;verbosity=normal"
+      - name: Integration tests (21 required; SQL Server + Kestrel, guarded by test DB name)
+        run: |
+          test "${{ vars.ENABLE_SQLSERVER_INTEGRATION }}" = "true"
+          set -o pipefail
+          dotnet test Backend.Tests/Vehicle_Booking.Tests.csproj --no-build --filter "TestCategory=Integration" --logger "console;verbosity=normal" 2>&1 | tee integration-tests.log
+          grep -Eq "Failed:[[:space:]]+0, Passed:[[:space:]]+21, Skipped:[[:space:]]+0, Total:[[:space:]]+21" integration-tests.log
 
   frontend:
     name: React 19 lint + build
