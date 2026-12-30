@@ -4,6 +4,8 @@ A vehicle fleet booking administration project: an ASP.NET Core 8 Web API backed
 
 > **Scope:** local development / portfolio project. It is not deployed and is not production-hardened. Performance figures below are local benchmark results, not production guarantees.
 
+[![CI](https://github.com/Trivediutsav89/Vehicle_Booking_webapi/actions/workflows/ci.yml/badge.svg)](https://github.com/Trivediutsav89/Vehicle_Booking_webapi/actions/workflows/ci.yml)
+
 **Public engineering docs:** [Architecture & Mermaid Diagrams](docs/ARCHITECTURE.md) · [Engineering Highlights](docs/ENGINEERING_HIGHLIGHTS.md) · [Local Development](docs/LOCAL_DEVELOPMENT.md)
 
 ### Verified engineering highlights (local verification)
@@ -298,7 +300,8 @@ Refresh-token rotation and revocation, database-level booking overlap protection
 - **backend:** .NET 8 restore/build + **33 unit tests** (`TestCategory!=Integration`, integration tests explicitly excluded and **not** reported as passing) + informational NuGet advisory report.
 - **backend-integration (opt-in):** requires repository variable `ENABLE_SQLSERVER_INTEGRATION=true` and synthetic CI-only secret `CI_SA_PASSWORD`; provisions an ephemeral `mcr.microsoft.com/mssql/server:2022-latest` container, applies `docs/VEHICLE_BOOKING_TEST_DB_SETUP.sql`, and runs the **21 SQL Server/Kestrel integration tests** guarded by `vehicle_booking_security_test`.
 - **frontend:** Node 22, `npm ci`, `npm run lint`, `npm run build`.
-- No production SQL Server or real credentials are used. **Status: workflow authored and YAML-validated locally; GitHub-hosted execution not yet performed — no CI badge is shown.**
+- No production SQL Server or real credentials are used.
+- **GitHub-hosted run:** all 3 jobs succeeded (`run 52697123883`, commit `89e8939`) with **32 unit + 9 integration tests** on the published snapshot. The extra Phase-3 authorization and booking-update tests (locally verified **54/54 = 33 unit + 21 integration**) remain uncommitted in the working tree and are not yet part of GitHub CI.
 
 Run equivalent checks locally with [docs/LOCAL_DEVELOPMENT.md](docs/LOCAL_DEVELOPMENT.md) §5.
 
