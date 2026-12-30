@@ -76,13 +76,21 @@ jobs:
 
       - name: Wait for SQL Server and create isolated test schema
         run: |
+          CID="${{ job.services.sqlserver.id }}"
+          SQLCMD=$(docker exec "$CID" sh -c 'command -v /opt/mssql-tools18/bin/sqlcmd || command -v /opt/mssql-tools/bin/sqlcmd')
+          test -n "$SQLCMD"
+          ready=0
           for i in $(seq 1 60); do
-            if docker exec ${{ job.services.sqlserver.id }} /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -Q "SELECT 1" >/dev/null 2>&1; then
+            if docker exec "$CID" "$SQLCMD" -C -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -Q "SELECT 1" >/dev/null 2>&1; then
+              ready=1
               break
             fi
             sleep 2
           done
-          docker exec ${{ job.services.sqlserver.id }} /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -i /dev/stdin < docs/VEHICLE_BOOKING_TEST_DB_SETUP.sql
+          test "$ready" = "1"
+          docker cp docs/VEHICLE_BOOKING_TEST_DB_SETUP.sql "$CID:/tmp/setup.sql"
+          docker exec "$CID" "$SQLCMD" -C -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -i /tmp/setup.sql
+          docker exec "$CID" "$SQLCMD" -C -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -d vehicle_booking_security_test -Q "SELECT COUNT(*) FROM sys.tables"
         env:
           MSSQL_SA_PASSWORD: ${{ secrets.CI_SA_PASSWORD }}
 
