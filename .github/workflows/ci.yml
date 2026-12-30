@@ -41,7 +41,10 @@ jobs:
         run: |
           set -o pipefail
           dotnet test Backend.Tests/Vehicle_Booking.Tests.csproj --no-build --filter "TestCategory!=Integration" --logger "console;verbosity=normal" 2>&1 | tee unit-tests.log
-          grep -Eq "Failed:[[:space:]]+0, Passed:[[:space:]]+33, Skipped:[[:space:]]+0, Total:[[:space:]]+33" unit-tests.log
+          grep -q "Test Run Successful\." unit-tests.log
+          grep -Eq "Total tests:[[:space:]]+33" unit-tests.log
+          grep -Eq "^[[:space:]]*Passed:[[:space:]]+33" unit-tests.log
+          ! grep -Eq "[[:space:]](Failed|Skipped):[[:space:]]+[1-9]" unit-tests.log
 
       - name: NuGet advisory report (informational, non-blocking)
         continue-on-error: true
@@ -106,7 +109,10 @@ jobs:
           test "${{ vars.ENABLE_SQLSERVER_INTEGRATION }}" = "true"
           set -o pipefail
           dotnet test Backend.Tests/Vehicle_Booking.Tests.csproj --no-build --filter "TestCategory=Integration" --logger "console;verbosity=normal" 2>&1 | tee integration-tests.log
-          grep -Eq "Failed:[[:space:]]+0, Passed:[[:space:]]+21, Skipped:[[:space:]]+0, Total:[[:space:]]+21" integration-tests.log
+          grep -q "Test Run Successful\." integration-tests.log
+          grep -Eq "Total tests:[[:space:]]+21" integration-tests.log
+          grep -Eq "^[[:space:]]*Passed:[[:space:]]+21" integration-tests.log
+          ! grep -Eq "[[:space:]](Failed|Skipped):[[:space:]]+[1-9]" integration-tests.log
 
   frontend:
     name: React 19 lint + build
