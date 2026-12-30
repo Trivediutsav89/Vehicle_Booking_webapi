@@ -142,49 +142,86 @@ namespace Vehicle_Booking.Controllers
             command.Parameters.Add(parameter);
         }
 
+        // PUT: api/Booking/5
+        // Serialise check-and-update with the same transaction-owned sp_getapplock strategy as CreateBooking.
+        // All vehicles involved (original and target) are locked in ascending id order to avoid deadlocks.
+        // 'await using' rolls back on every early return or exception, including lock timeouts and conflicts.
         [HttpPut("{id}")]
         public async Task<ActionResult<Booking>> UpdateBooking(int id, BookingDto dto)
         {
             var currentUserId = int.Parse(User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "0");
             var currentUserRole = User.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value;
 
-            var booking = await context.Bookings.FindAsync(id);
-            if (booking == null)
-            {
-                return NotFound();
-            }
-
-            // Users can only update their own bookings, admins can update any
-            if (booking.UserId != currentUserId && currentUserRole != "Admin")
-            {
-                return Forbid();
-            }
-
-            // Users can only update their own bookings, admins can update for anyone
-            if (dto.UserId != currentUserId && currentUserRole != "Admin")
-            {
-                return Forbid();
-            }
-
-            booking.UserId = dto.UserId;
-            booking.VehicleId = dto.VehicleId;
-            booking.FromDateTime = dto.FromDateTime;
-            booking.ToDateTime = dto.ToDateTime;
-            booking.Status = dto.Status;
-            context.Entry(booking).State = EntityState.Modified;
+            await using var transaction = await context.Database.BeginTransactionAsync();
             try
             {
-                await context.SaveChangesAsync();
-            }
-            catch (DbUpdateConcurrencyException)
-            {
-                if (!context.Bookings.Any(e => e.BookingId == id))
+                var booking = await context.Bookings.FindAsync(id);
+                if (booking == null)
                 {
                     return NotFound();
                 }
-                throw;
+
+                // Users can only update their own bookings, admins can update any
+                if (booking.UserId != currentUserId && currentUserRole != "Admin")
+                {
+                    return Forbid();
+                }
+
+                // Users can only update their own bookings, admins can update for anyone
+                if (dto.UserId != currentUserId && currentUserRole != "Admin")
+                {
+                    return Forbid();
+                }
+
+                var lockVehicleIds = booking.VehicleId == dto.VehicleId
+                    ? new[] { dto.VehicleId }
+                    : booking.VehicleId < dto.VehicleId
+                        ? new[] { booking.VehicleId, dto.VehicleId }
+                        : new[] { dto.VehicleId, booking.VehicleId };
+                foreach (var vehicleId in lockVehicleIds)
+                {
+                    var lockResult = await AcquireVehicleLockAsync(vehicleId, transaction);
+                    if (lockResult < 0)
+                        return Conflict(new { message = "Vehicle is currently being booked. Please retry." });
+                }
+
+                // Refresh the tracked row now that all relevant vehicle locks are held.
+                await context.Entry(booking).ReloadAsync();
+                if (booking.UserId != currentUserId && currentUserRole != "Admin")
+                {
+                    return Forbid();
+                }
+
+                // Exclude this booking's own row so editing without changing dates is allowed.
+                var hasOverlap = await context.Bookings.AnyAsync(b =>
+                    b.BookingId != id &&
+                    b.VehicleId == dto.VehicleId &&
+                    b.Status != "Cancelled" &&
+                    b.FromDateTime < dto.ToDateTime &&
+                    b.ToDateTime > dto.FromDateTime);
+                if (hasOverlap)
+                    return Conflict(new { message = "Vehicle is already booked for the requested period." });
+
+                booking.UserId = dto.UserId;
+                booking.VehicleId = dto.VehicleId;
+                booking.FromDateTime = dto.FromDateTime;
+                booking.ToDateTime = dto.ToDateTime;
+                booking.Status = dto.Status;
+                await context.SaveChangesAsync();
+                await transaction.CommitAsync();
+                return Ok(booking);
             }
-            return Ok(booking);
+            catch (DbUpdateConcurrencyException)
+            {
+                if (!await context.Bookings.AnyAsync(e => e.BookingId == id))
+                    return NotFound();
+                return Conflict(new { message = "Booking was modified concurrently. Please retry." });
+            }
+            catch (Exception)
+            {
+                // Never surface SQL details to the client; the transaction rolls back on dispose.
+                return StatusCode(500, new { message = "Unable to update booking at this time." });
+            }
         }
 
         [HttpDelete("{id}")]

@@ -85,19 +85,40 @@ namespace Vehicle_Booking.Controllers
             });
         }
 
-        // PUT: api/User/5
-        [HttpPut("{id}")]
-        public async Task<ActionResult<UserResponseDto>> UpdateUser(int id, UserDto dto)
+        // PUT: api/User/me — self-service profile update with a restricted DTO.
+        // Role, IsActive, UserId and raw password hashes are not bindable on this path.
+        [HttpPut("me")]
+        public async Task<ActionResult<UserResponseDto>> UpdateOwnProfile(SelfUpdateUserDto dto)
         {
-            // Users can only update their own profile, admins can update any
             var currentUserId = int.Parse(User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "0");
-            var currentUserRole = User.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value;
-
-            if (currentUserId != id && currentUserRole != "Admin")
+            if (currentUserId <= 0)
             {
-                return Forbid();
+                return Unauthorized();
             }
 
+            var user = await context.Users.FindAsync(currentUserId);
+            if (user == null)
+            {
+                return NotFound();
+            }
+
+            user.Name = dto.Name;
+            user.Email = dto.Email;
+            if (!string.IsNullOrWhiteSpace(dto.Password))
+                user.PasswordHash = passwordHasher.Hash(dto.Password);
+            await context.SaveChangesAsync();
+
+            return Ok(new UserResponseDto
+            {
+                UserId = user.UserId, Name = user.Name, Email = user.Email, Role = user.Role, IsActive = user.IsActive
+            });
+        }
+
+        // PUT: api/User/5 — explicit administrative update. Never callable by non-admins.
+        [HttpPut("{id}")]
+        [Authorize(Roles = "Admin")] // Only admins can change another account or role/activation state
+        public async Task<ActionResult<UserResponseDto>> UpdateUser(int id, UserDto dto)
+        {
             var user = await context.Users.FindAsync(id);
             if (user == null)
             {
@@ -110,7 +131,6 @@ namespace Vehicle_Booking.Controllers
                 user.PasswordHash = passwordHasher.Hash(password);
             user.Role = dto.Role;
             user.IsActive = dto.IsActive;
-            context.Entry(user).State = EntityState.Modified;
             await context.SaveChangesAsync();
             return Ok(new UserResponseDto
             {
